@@ -218,6 +218,12 @@ AshenTwitchEvents.client.performEvent = function(EventsTable, initiator)
 		AshenTwitchEvents.client.getSandbox()
 	end
 
+	-- ignore malformed/empty events (e.g. forwarded from a client without the guard)
+	if type(EventsTable) ~= "table" then
+		print("AshenTwitch: ignoring event with no payload")
+		return
+	end
+
 	EventsTable = AshenTwitchEvents.client.eventMessageFiller(EventsTable)
 
 	if EventsTable then
@@ -1167,18 +1173,27 @@ end
 AshenTwitchEvents.client.checkCharStatus = function()
 	local player = getSpecificPlayer(0)
 	local stats = player:getStats()
+
+	-- B42 stats API: in MP the server owns the stats, so ask it via SetStat
+	local function setStat(statName, level)
+		if isClient() then
+			sendClientCommand("AshenTwitch", "SetStat", { stat = statName, level = level })
+		else
+			stats:set(CharacterStat[statName], level)
+		end
+	end
+
 	-- check endurance
-	local endurance_level = stats:getEndurance()
 	local refresh = false
-	if endurance_level < 0.6 then 
-		stats:setEndurance(0.8)
+	if stats:get(CharacterStat.ENDURANCE) < 0.6 then
+		setStat("ENDURANCE", 0.8)
 		refresh = true
 	end
 
-	local fatigue_level = stats:getFatigue()
-	if fatigue_level > 0.6 then
-		 stats:setFatigue(0.4)
-		 refresh = true
+	-- check fatigue
+	if stats:get(CharacterStat.FATIGUE) > 0.6 then
+		setStat("FATIGUE", 0.4)
+		refresh = true
 	end
 
 	if refresh then
@@ -1193,6 +1208,7 @@ AshenTwitchEvents.client.performRolledEvent = function(reward)
 	local event = {}
 	local message = reward.Viewer .. " rolla " .. roll .. ": "
 	reward.type = reward.type or 'good'
+	print("------------=Twitch Events: rolled event " .. reward.type .. " d20=" .. roll .. "=------------")
 	if roll == 1 then
 		-- spawn a horde
 		if reward.type == 'good' then
@@ -1268,6 +1284,7 @@ AshenTwitchEvents.client.performRolledEvent = function(reward)
 				event.player = playerZero
 				event.trait = ZombRand(1,length)
 				event.initiator = playerZero:getUsername()
+				event.viewer = reward.Viewer
 				AshenTwitchEvents.client.TableTraitsTrigger(event)
 				if i > 1 then
 					message = message .. "+"
@@ -1588,6 +1605,10 @@ AshenTwitchEvents.client.PlayerModifier = function(event)
 		end
 		player:Say(ViewerName .. " ci dona riposo!")
 	elseif whatkind == 21 then -- shout a message
+		-- SayShout(nil) throws in Java: fall back to a default text
+		if type(message) ~= "string" or message:match("^%s*$") then
+			message = (ViewerName or "Twitch") .. " ci fa urlare!"
+		end
 		player:setCanShout(true)
 		player:SayShout(message)
 
