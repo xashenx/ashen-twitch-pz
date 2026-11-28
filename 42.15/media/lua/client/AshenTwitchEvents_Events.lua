@@ -153,25 +153,18 @@ AshenTwitchEvents.client.performAAIevent = function(event)
 			for i=1, zedpacks do
 				local radius = event.radius or 15
 				local Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(playerChar, radius)
-				ServerEvent = {["Etype"] = "Zedspawn", ["ZedX"] = Zedx, ["ZedY"] = Zedy, ["ZedQ"] = zedquant, ["viewer"] = "AAI", ["PlayerChar"] = playerchar, ["radius"] = 30 }
-				ServerEvent["runner"] = event.runner
-				ServerEvent["toothless"] = event.toothless
-				--playerChar:Say("x:" .. tostring(ServerEvent.ZedX) .. "y: " .. tostring(ServerEvent.ZedY))
-				-- print("CLIENT| spawning pack of " .. zedquant .. " zeds at " .. Zedx .. " " .. Zedy .. " " .. Zedz .. " zedpack #" .. i)
-				sendClientCommand("AshenTwitch", "Zedspawn", ServerEvent); -- Trigger Event from Client to Server
+				local ServerEvent = { ZedX = Zedx, ZedY = Zedy, ZedZ = Zedz, ZedQ = zedquant }
+				ServerEvent.runner = event.runner == true
+				ServerEvent.toothless = event.toothless == true
+				sendClientCommand("AshenTwitch", "Zedspawn", ServerEvent) -- the server spawns them
 			end
 		else
+			-- SP: we are the authority, spawn directly
 			for i=1, zedpacks do
-				Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(playerChar, 30)
+				local Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(playerChar, event.radius or 30)
 				print("spawning pack of " .. zedquant .. " zeds at " .. Zedx .. " " .. Zedy .. " " .. Zedz .. " zedpack #" .. i)
-				if event.toothless or event.runner then 
-					generated_event = {["X"] = Zedx, ["Y"] = Zedy, ["Z"] = Zedz, ["radius"] = 30, ["player"] = playerChar, ["viewer"] = "AAI", ["zedquant"] = zedquant}
-					generated_event["runner"] = event.runner
-					generated_event["toothless"] = event.toothless
-					spawnSpecificZombie(generated_event)
-				else
-					createHordeFromTo(Zedx, Zedy, playerChar:getX(), playerChar:getY(), zedquant)
-				end
+				AshenTwitchEvents.spawnTwitchZombies(Zedx, Zedy, Zedz, zedquant,
+					{ runner = event.runner, toothless = event.toothless }, playerChar)
 			end
 		end
 	elseif event.type == "gift" then
@@ -294,9 +287,6 @@ AshenTwitchEvents.client.performEvent = function(EventsTable, initiator)
 						if AshenTwitchEvents.Options.SoundsEnabled then
 							playerChar:playSound("Benny")
 						end
-						local calendar = PZCalendar.getInstance()
-						temporaryZombiesEnd = calendar:getTimeInMillis() + 19000
-						Events.EveryOneMinute.Add(AshenTwitchEvents.client.ZombieModifierEnd)
 					elseif EventsTable["runner"] then
 						if AshenTwitchEvents.Options.SoundsEnabled then
 							playerChar:playSound("Maiale")
@@ -325,9 +315,6 @@ AshenTwitchEvents.client.performEvent = function(EventsTable, initiator)
 						if AshenTwitchEvents.Options.SoundsEnabled then
 							playerChar:playSound("Benny")
 						end
-						local calendar = PZCalendar.getInstance()
-						temporaryZombiesEnd = calendar:getTimeInMillis() + 17000
-						Events.EveryOneMinute.Add(AshenTwitchEvents.client.ZombieModifierEnd)
 					elseif EventsTable["runner"] then
 						if AshenTwitchEvents.Options.SoundsEnabled then
 							playerChar:playSound("Maiale")
@@ -354,65 +341,45 @@ AshenTwitchEvents.client.performEvent = function(EventsTable, initiator)
 			if true then
 				--local Zedx, Zedy, wz = LAshenTwitchEvents.client.SpawnLoc();
 				local zedquant = tonumber(EventsTable["zedquant"])
+				local zedpacks = tonumber(EventsTable["zedpacks"]) or 1
 				local radius = EventsTable["radius"] or 30
-				if isClient() then
-					for i=1, EventsTable["zedpacks"] do
-						local Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(playerChar, radius)
-						ServerEvent = {["Etype"] = "Zedspawn", ["ZedX"] = Zedx, ["ZedY"] = Zedy, ["ZedQ"] = zedquant, ["PlayerChar"] = playerchar }
-						--playerChar:Say("x:" .. tostring(ServerEvent.ZedX) .. "y: " .. tostring(ServerEvent.ZedY))
-						print("spawning pack of " .. zedquant .. " zeds at " .. Zedx .. " " .. Zedy .. " " .. Zedz .. " zedpack #" .. i)
-						sendClientCommand("AshenTwitch", "Zedspawn", ServerEvent); -- Trigger Event from Client to Server
-					end
-					
-					-- local Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(50)
-					-- ServerEvent = {["Etype"] = "Zedspawn", ["ZedX"] = Zedx, ["ZedY"] = Zedy, ["ZedQ"] = zedquant, ["PlayerChar"] = playerchar }
-					-- --playerChar:Say("x:" .. tostring(ServerEvent.ZedX) .. "y: " .. tostring(ServerEvent.ZedY))
-					-- sendClientCommand("AshenTwitch", "Zedspawn", ServerEvent); -- Trigger Event from Client to Server
-				else
-					for i=1, EventsTable["zedpacks"] do
-						Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(playerChar, radius)
-						if playerRemote then
-							RZedx, RZedy, RZedz = AshenTwitchEvents.client.SpawnLoc(playerRemote, radius)
-						end
-						print("spawning pack of " .. zedquant .. " zeds at " .. Zedx .. " " .. Zedy .. " " .. Zedz .. " zedpack #" .. i)
-						if EventsTable["toothless"] or EventsTable["runner"] then 
-							event = {["X"] = Zedx, ["Y"] = Zedy, ["Z"] = Zedz, ["radius"] = radius, ["player"] = playerChar, ["viewer"] = ViewerName, ["zedquant"] = zedquant}
-							event["runner"] = EventsTable["runner"]
-							event["toothless"] = EventsTable["toothless"]
-							local zombieLocalTmp = spawnSpecificZombie(event)
-							local zombieRemoteTmp = nil
-							if playerRemote then
-								event.X = RZedx
-								event.Y = RZedy
-								event.Z = RZedz
-								event["player"] = playerRemote
-								zombieRemoteTmp = spawnSpecificZombie(event)
-							end
+				local opts = {
+					runner = EventsTable["runner"] == true,
+					toothless = EventsTable["toothless"] == true,
+				}
+				local timed = EventsTable["timedZombies"] == true
+				local timedMs = tonumber(EventsTable["timedMs"]) or (zedpacks > 1 and 19000 or 17000)
 
-							if EventsTable["timedZombies"] then
-								if zombieLocalTmp then
-									for i=0, zombieLocalTmp:size()-1 do
-										-- kill the zombie
-										zombie = zombieLocalTmp:get(i)
-										table.insert(temporaryZombies, zombie)
-										-- zombie:removeFromWorld()
-									end
+				if isClient() then
+					-- MP: only the server can create zombies, send it everything it needs
+					for i=1, zedpacks do
+						local Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(playerChar, radius)
+						local ServerEvent = { ZedX = Zedx, ZedY = Zedy, ZedZ = Zedz, ZedQ = zedquant,
+							runner = opts.runner, toothless = opts.toothless,
+							timedZombies = timed, timedMs = timedMs }
+						print("spawning pack of " .. zedquant .. " zeds at " .. Zedx .. " " .. Zedy .. " " .. Zedz .. " zedpack #" .. i)
+						sendClientCommand("AshenTwitch", "Zedspawn", ServerEvent)
+					end
+				else
+					-- SP: we are the authority, spawn directly
+					local targets = { playerChar }
+					if playerRemote then table.insert(targets, playerRemote) end
+					for i=1, zedpacks do
+						for _, target in ipairs(targets) do
+							local Zedx, Zedy, Zedz = AshenTwitchEvents.client.SpawnLoc(target, radius)
+							print("spawning pack of " .. zedquant .. " zeds at " .. Zedx .. " " .. Zedy .. " " .. Zedz .. " zedpack #" .. i)
+							local spawned = AshenTwitchEvents.spawnTwitchZombies(Zedx, Zedy, Zedz, zedquant, opts, target)
+							if timed then
+								for _, entry in ipairs(spawned) do
+									table.insert(temporaryZombies, entry)
 								end
-								if zombieRemoteTmp then
-									for i=0, zombieRemoteTmp:size()-1 do
-										-- kill the zombie
-										zombie = zombieRemoteTmp:get(i)
-										table.insert(temporaryZombies, zombie)
-										-- zombie:removeFromWorld()
-									end
-								end
-							end
-						else
-							createHordeFromTo(Zedx, Zedy, playerChar:getX(), playerChar:getY(), zedquant)
-							if playerRemote then
-								createHordeFromTo(RZedx, RZedy, playerRemote:getX(), playerRemote:getY(), zedquant)
 							end
 						end
+					end
+					if timed then
+						temporaryZombiesEnd = PZCalendar.getInstance():getTimeInMillis() + timedMs
+						Events.EveryOneMinute.Remove(AshenTwitchEvents.client.ZombieModifierEnd)
+						Events.EveryOneMinute.Add(AshenTwitchEvents.client.ZombieModifierEnd)
 					end
 				end
 			end
@@ -803,36 +770,15 @@ AshenTwitchEvents.client.ringOfFire = function(event)
     end
 end
 
+-- kept for compatibility: SP-only wrapper around the shared spawner
+-- (in MP zombies must be spawned by the server, see the Zedspawn command)
 AshenTwitchEvents.client.spawnSpecificZombie = function(event)
-    local radius =  event.radius or 10
-    -- local player = getPlayer()
-    if not event.player then
-        print("ERROR: Player not found.")
-        return
-    end
-
-    -- local playerX, playerY, playerZ = player:getX(), player:getY(), player:getZ()
-    -- local angle = ZombRandFloat(0, 2 * math.pi)
-    -- local distance = ZombRandFloat(0, radius)
-    -- local spawnX = playerX + math.cos(angle) * distance
-    -- local spawnY = playerY + math.sin(angle) * distance
-	local zombieList = ArrayList.new()
-	for i=1, event.zedquant do
-		local zombie = createZombie(event.X, event.Y, event.Z, nil, 0, IsoDirections.W)
-		if zombie then
-			if event.runner then
-				zombie:setWalkType("sprint1")
-			end
-			if event.toothless then
-				zombie:setNoTeeth(event.toothless)
-			end
-			zombie:setTarget(event.player)
-			zombie:pathToCharacter(event.player)
-			zombieList:add(zombie)
-		end
+	if not event.player then
+		print("ERROR: Player not found.")
+		return {}
 	end
-
-	return zombieList
+	return AshenTwitchEvents.spawnTwitchZombies(event.X, event.Y, event.Z, event.zedquant,
+		{ runner = event.runner, toothless = event.toothless }, event.player)
 end
 
 local function formatTraitName(trait)
@@ -1467,11 +1413,9 @@ end
 AshenTwitchEvents.client.ZombieModifierEnd = function()
 	local calendar = PZCalendar.getInstance()
 	if calendar:getTimeInMillis() > temporaryZombiesEnd then
-		if temporaryZombies then
-			for k, v in pairs(temporaryZombies) do
-				v:Kill(v)
-				-- zombie:removeFromWorld()
-			end
+		-- SP only: in MP the server removes timed zombies (see RemoveZombies)
+		for _, entry in ipairs(temporaryZombies) do
+			AshenTwitchEvents.despawnTwitchZombie(entry)
 		end
 		temporaryZombies = {}
 		temporaryZombiesEnd = 0
@@ -1730,6 +1674,96 @@ ServerCommands.AshenTwitch.GiftResult = function(args)
 		playerChar:Say(args.viewer .. " " .. getText("UI_HelpMEEvent") .. getItemNameFromFullType(args.item) .. getText("UI_HelpMEETroll"))
 	else
 		playerChar:Say(args.viewer .. " ".. getText("UI_HelpMEEvent") .. getItemNameFromFullType(args.item))
+	end
+end
+
+-- MP: the client that owns a zombie runs its AI, so the target set by the server
+-- is lost when ownership moves here. When the server reports a spawn, wait until
+-- each zombie exists locally and is ours, then make it chase the player.
+local CHASE_TIMEOUT_MS = 10000
+local pendingChases = {} -- { ids = { [id] = true }, total = n, chased = n, deadline = ms }
+local lastChaseCheck = 0
+
+local function chasePlayer(zombie, player)
+	zombie:spotted(player, true)
+	zombie:setTarget(player)
+	zombie:pathToCharacter(player)
+end
+
+local function updatePendingChases()
+	local now = PZCalendar.getInstance():getTimeInMillis()
+	if now - lastChaseCheck < 250 then return end
+	lastChaseCheck = now
+
+	local player = getPlayer()
+	if player and #pendingChases > 0 then
+		local list = player:getCell():getZombieList()
+		for i = 0, list:size() - 1 do
+			local zombie = list:get(i)
+			local id = zombie:getOnlineID()
+			for _, chase in ipairs(pendingChases) do
+				if chase.ids[id] and not zombie:isRemoteZombie() and not zombie:isDead() then
+					chasePlayer(zombie, player)
+					chase.ids[id] = nil
+					chase.chased = chase.chased + 1
+				end
+			end
+		end
+	end
+
+	for c = #pendingChases, 1, -1 do
+		local chase = pendingChases[c]
+		if chase.chased >= chase.total or now >= chase.deadline then
+			print("AshenTwitch: chase set on " .. chase.chased .. "/" .. chase.total .. " spawned zombies")
+			table.remove(pendingChases, c)
+		end
+	end
+	if #pendingChases == 0 then
+		Events.OnTick.Remove(updatePendingChases)
+	end
+end
+
+ServerCommands.AshenTwitch.ZedspawnResult = function(args)
+	local chase = { ids = {}, total = 0, chased = 0,
+		deadline = PZCalendar.getInstance():getTimeInMillis() + CHASE_TIMEOUT_MS }
+	for _, id in pairs(args.ids or {}) do
+		chase.ids[id] = true
+		chase.total = chase.total + 1
+	end
+	if chase.total == 0 then return end
+	table.insert(pendingChases, chase)
+	Events.OnTick.Remove(updatePendingChases)
+	Events.OnTick.Add(updatePendingChases)
+end
+
+-- The server removed timed zombies: drop our local copies (a server-side Lua
+-- removal is not synced, they would linger until the stale-zombie cleanup).
+ServerCommands.AshenTwitch.RemoveZombies = function(args)
+	local player = getPlayer()
+	if not player then return end
+	local wanted = {}
+	local n = 0
+	for _, id in pairs(args.ids or {}) do
+		wanted[id] = true
+		n = n + 1
+	end
+	local toRemove = {}
+	if n > 0 then
+		local list = player:getCell():getZombieList()
+		for i = 0, list:size() - 1 do
+			local zombie = list:get(i)
+			if wanted[zombie:getOnlineID()] then
+				table.insert(toRemove, zombie)
+			end
+		end
+		for _, zombie in ipairs(toRemove) do
+			zombie:removeFromWorld()
+			zombie:removeFromSquare()
+		end
+	end
+	print("AshenTwitch: RemoveZombies " .. #toRemove .. "/" .. n .. " found locally")
+	if args.initiator == player:getUsername() then
+		player:Say("Questi zombie erano dei corridori della domenica...")
 	end
 end
 

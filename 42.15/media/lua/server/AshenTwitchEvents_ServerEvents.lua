@@ -16,49 +16,58 @@ end
 
 SERVER_SWITCH_STATE = true
 
+-- Timed zombies spawned on the server, removed when their time is up.
+-- Each batch: { endTime = ms, initiator = username, zombies = { {zombie=, id=}, ... } }
+local timedBatches = {}
+
+local function removeTimedZombies()
+	local now = PZCalendar.getInstance():getTimeInMillis()
+	for b = #timedBatches, 1, -1 do
+		local batch = timedBatches[b]
+		if now >= batch.endTime then
+			local ids = {}
+			for _, entry in ipairs(batch.zombies) do
+				if AshenTwitchEvents.despawnTwitchZombie(entry) then
+					table.insert(ids, entry.id)
+				end
+			end
+			print("AshenTwitch: removed " .. #ids .. "/" .. #batch.zombies .. " timed zombies of " .. batch.initiator)
+			-- the server can't notify clients of a Lua removal: tell them which ids to drop
+			sendServerCommand("AshenTwitch", "RemoveZombies", { ids = ids, initiator = batch.initiator })
+			table.remove(timedBatches, b)
+		end
+	end
+	if #timedBatches == 0 then
+		Events.EveryOneMinute.Remove(removeTimedZombies)
+	end
+end
+
 -- Server Command Handle for Zed Spawn Event from Client
--- The server will spawn the requested number of zombies at the specified location
+-- The server spawns the requested zombies (B42 MP: only the server can create zombies)
 Commands.AshenTwitch.Zedspawn = function(source, args)
-	-- TODO verificare inconsistenza di spawn e chiamata canSpawnAt(args.ZedX, args.ZedY, source:getZ())
-    local sourceId = source:getOnlineID();
-    local ZedQ = tonumber(args.ZedQ);
-	-- print("Zedspawn [".. sourceId .."] quant: ", ZedQ)
-	-- print("Zedspawn [".. sourceId .."] XYZ: ", args.ZedX,args.ZedY,args.ZedZ)
-	-- print("Zedspawn [".. sourceId .."] PlayerXYZ: ", source:getX(),source:getY(),source:getZ())
-	createHordeFromTo(args.ZedX, args.ZedY, source:getX(), source:getY(), args.ZedQ)
-	-- spawnHorde(args.ZedX, args.ZedY, source:getX(), source:getY(), source:getZ(), 10)
+	local count = tonumber(args.ZedQ) or 1
+	local z = tonumber(args.ZedZ) or source:getZ()
+	local opts = { runner = args.runner == true, toothless = args.toothless == true }
+	local zombies = AshenTwitchEvents.spawnTwitchZombies(args.ZedX, args.ZedY, z, count, opts, source)
+	print("AshenTwitch Zedspawn: " .. #zombies .. "/" .. count .. " zombies for " .. source:getUsername()
+		.. " runner=" .. tostring(opts.runner) .. " toothless=" .. tostring(opts.toothless)
+		.. " timed=" .. tostring(args.timedZombies == true))
 
-	-- print("Creating " .. ZedQ .. " zombies at (" .. args.ZedX .. ", " .. args.ZedY .. ", " .. source:getZ() .. ") targeting player " .. source:getUsername())
-	-- local zombie = createZombie(args.ZedX, args.ZedY, source:getZ(), nil, 0, IsoDirections.W)
-	-- if zombie then
-	-- 	if args.runner then
-	-- 		zombie:setWalkType("sprint1")
-	-- 	end
-	-- 	if args.toothless then
-	-- 		zombie:setNoTeeth(args.toothless)
-	-- 	end
-	-- -- 	-- zombie:setTarget(source)
-	-- -- 	-- zombie:pathToCharacter(source)
-	-- 	zombie:getModData().twitchzombie = true
-	-- 	zombie:DoZombieSpeeds(5)
+	-- tell the requesting client which zombies to make chase it (it will own them)
+	local ids = {}
+	for _, entry in ipairs(zombies) do table.insert(ids, entry.id) end
+	sendServerCommand(source, "AshenTwitch", "ZedspawnResult", { ids = ids })
 
-	-- 	-- Approccio semplificato: forza lo zombie a "vedere" il player
-	-- 	zombie:setSeenTarget(source)
-	-- 	zombie:setLastSeenLocation(source:getX(), source:getY())
-		
-	-- 	-- Imposta direttamente la memoria dell'ultimo player visto
-	-- 	zombie:setLastTargetSeenTime(getGameTime():getWorldAgeHours())
-	-- end
-
-	-- BEGIN - TEST CODE TMP REMOVED
-	-- create the zombies and move them to the player location
-	-- spawnHorde(args.ZedX, args.ZedY, args.ZedX, args.ZedY, source:getZ(), args.ZedQ)
-	-- local spawnable = canSpawnAt(args.ZedX, args.ZedY, source:getZ())
-	-- print("Zedspawn [".. sourceId .."] canSpawnAt: ", tostring(spawnable))
-	-- if spawnable then
-	-- 	spawnHorde(args.ZedX, args.ZedY, args.ZedX, args.ZedY, source:getZ(), args.ZedQ)
-	-- end
-	-- END - TEST CODE TMP REMOVED
+	if args.timedZombies and #zombies > 0 then
+		local duration = tonumber(args.timedMs) or 19000
+		table.insert(timedBatches, {
+			endTime = PZCalendar.getInstance():getTimeInMillis() + duration,
+			initiator = source:getUsername(),
+			zombies = zombies,
+		})
+		Events.EveryOneMinute.Remove(removeTimedZombies)
+		Events.EveryOneMinute.Add(removeTimedZombies)
+	end
 end
 
 -- Server Command Handle for Animal Spawn Event from Client
