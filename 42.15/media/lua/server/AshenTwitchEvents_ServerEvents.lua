@@ -137,9 +137,10 @@ Commands.AshenTwitch.Handshake = function(source, args)
 			args.initiatorID = sourceId
 			-- insert args.EventsTable in EventList
 			-- AshenTwitchEvents.server.EventList[args.initiator] = args.EventsTable
-			-- send back a handshake
+			-- broadcast the handshake to all clients:
+			-- each client decides whether to perform it via its AcceptEvents option
 			args.state = "Accepted"
-			sendServerCommand(source, "AshenTwitch", "Handshake", args)
+			sendServerCommand("AshenTwitch", "Handshake", args)
 		else
 			-- send back a handshake denial
 			args.state = "Denied"

@@ -1643,11 +1643,12 @@ ServerCommands.AshenTwitch.Handshake = function(args)
 	end
 	
 	playerChar = getPlayer()
+	local isInitiator = playerChar:getUsername() == args.initiator
 	-- print('------------=Twitch Events: Handshake=------------', args.initiator, args.state)
 	if args.state == "Accepted" then
 		-- print("--AshenTwitch- Handshake ACCEPTED -- " .. args.initiator)
 		-- perform the event
-		if AshenTwitchEvents.Options.acceptEvents or playerChar:getUsername() == args.initiator then
+		if AshenTwitchEvents.Options.AcceptEvents or isInitiator then
 			-- print("accepting events", AshenTwitchEvents.Options.acceptEvents)
 			-- print("player is initiator", playerChar:getUsername() == args.initiator)
 			AshenTwitchEvents.client.performEvent(args.EventsTable, args.initiator)
@@ -1664,9 +1665,12 @@ ServerCommands.AshenTwitch.Handshake = function(args)
 	else
 		print("-- AshenTwitch Handshake DENIED -- ")
 	end
-	local ResultFile = getFileWriter("aresult.txt", false, false)
-	ResultFile:write(args.state)
-	ResultFile:close()
+	-- only the initiator reports the result to its own bot
+	if isInitiator then
+		local ResultFile = getFileWriter("aresult.txt", false, false)
+		ResultFile:write(args.state)
+		ResultFile:close()
+	end
 end
 
 ServerCommands.AshenTwitch.ForwardMessage = function(args)
