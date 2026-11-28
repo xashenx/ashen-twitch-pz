@@ -283,19 +283,94 @@ Commands.AshenTwitch.SetStat = function(source, args)
 	stats:set(statEnum, args.level)
 end
 
--- Server Command Handle for Add/Remove Trait Event from Client
--- The server will add or remove the specified trait for the player
+-- Temporary traits. B42: traits changed on the server are not sent to the
+-- client by themselves, sendSyncPlayerFields with the traits flag does it.
+-- End times live in global ModData (saved with the world), keyed by username
+-- and trait, so they survive reconnects and server restarts.
+local SYNC_TRAITS = 0x02 -- SyncPlayerFieldsPacket.PF_Traits
+local TEMP_TRAITS_KEY = "AshenTwitchTempTraits"
+
+-- Kahlua has no next(): emptiness check with pairs
+local function isEmpty(t)
+	for _ in pairs(t) do return false end
+	return true
+end
+
+local function setPlayerTrait(player, traitName, add)
+	local trait = CharacterTrait[traitName]
+	if not trait then return false end
+	if add then
+		player:getCharacterTraits():add(trait)
+	else
+		player:getCharacterTraits():remove(trait)
+	end
+	sendSyncPlayerFields(player, SYNC_TRAITS)
+	return true
+end
+
+-- getPlayerFromUsername only searches the client list: on the server use getOnlinePlayers
+local function findOnlinePlayer(username)
+	local players = getOnlinePlayers()
+	if not players then return nil end
+	for i = 0, players:size() - 1 do
+		local player = players:get(i)
+		if player:getUsername() == username then return player end
+	end
+	return nil
+end
+
+-- runs every in-game minute: removes expired traits from online players
+-- (offline players keep the entry and lose the trait when they are back)
+local function checkTempTraits()
+	local store = ModData.getOrCreate(TEMP_TRAITS_KEY)
+	if isEmpty(store) then return end
+	local now = PZCalendar.getInstance():getTimeInMillis()
+	local emptyUsers = {}
+	for username, traits in pairs(store) do
+		local player = findOnlinePlayer(username)
+		if player and not player:isDead() then
+			local expired = {}
+			for traitName, endMs in pairs(traits) do
+				if tonumber(endMs) == nil or endMs <= now then
+					table.insert(expired, traitName)
+				end
+			end
+			for _, traitName in ipairs(expired) do
+				traits[traitName] = nil
+				setPlayerTrait(player, traitName, false)
+				print("AshenTwitch: removed temporary trait " .. traitName .. " from " .. username)
+				sendServerCommand(player, "AshenTwitch", "TraitRemoved", { trait = traitName })
+			end
+		end
+		if isEmpty(traits) then table.insert(emptyUsers, username) end
+	end
+	for _, username in ipairs(emptyUsers) do store[username] = nil end
+end
+Events.EveryOneMinute.Add(checkTempTraits)
+
+-- Server Command Handle for Add Trait Event from Client
+-- args.trait = CharacterTrait name, args.minutes = duration (temporary trait)
 Commands.AshenTwitch.AddTrait = function(source, args)
-	local player = source
-	-- print("Adding trait " .. args.trait .. " to player " .. player:getUsername())
-	player:getCharacterTraits():add( CharacterTrait[args.trait])
+	if not setPlayerTrait(source, args.trait, true) then
+		print("AshenTwitch: unknown trait " .. tostring(args.trait))
+		return
+	end
+	local minutes = tonumber(args.minutes)
+	if minutes and minutes > 0 then
+		local store = ModData.getOrCreate(TEMP_TRAITS_KEY)
+		local username = source:getUsername()
+		store[username] = store[username] or {}
+		store[username][args.trait] = PZCalendar.getInstance():getTimeInMillis() + minutes * 60000
+		print("AshenTwitch: temporary trait " .. args.trait .. " for " .. minutes .. " min on " .. username)
+	end
 end
 
 -- Server Command Handle for Remove Trait Event from Client
--- The server will remove the specified trait from the player
 Commands.AshenTwitch.RemoveTrait = function(source, args)
-	local player = source
-	player:getCharacterTraits():remove(CharacterTrait[args.trait])
+	local store = ModData.getOrCreate(TEMP_TRAITS_KEY)
+	local traits = store[source:getUsername()]
+	if traits then traits[args.trait] = nil end
+	setPlayerTrait(source, args.trait, false)
 end
 
 -- Server Command Handle for Forward Message Event from Client

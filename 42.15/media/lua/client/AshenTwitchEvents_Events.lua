@@ -11,9 +11,7 @@ AshenTwitchEvents.enableAI = true
 AshenTwitchEvents.hordeZedQnt = 7
 AshenTwitchEvents.client = AshenTwitchEvents.client or {}
 
-local timervalue = 10 --timer value in minutes for the temporary traits
 local TWE_Events = {}
-local TraitEndTime = 0
 local ViewerName = ""
 ----positive items table
 local HelpTheStreamer ={ "Base.BaseballBat", "Base.HuntingKnife", "Base.Axe", "Base.WristWatch_Right_DigitalRed", "Base.Crowbar", "Base.HandAxe", "Base.Burger", "Base.Crisps", "Base.Sandwich", "Base.BeerBottle", "Base.Pop","Base.Belt2","Base.TinnedBeans" }
@@ -23,7 +21,6 @@ local TrollTheStreamer = { "Base.Generator", "Base.LogStacks4", "Base.Dirtbag", 
 local TWE_Airevents = {"military","police","news_chopper_hover","raiders","FEMA_drop","jet","survivor_heli","military_attackhelicopter_zombies","samaritan_drop"}
 -----Temporary traits table
 local TWETraitsTable = {[1]="Deaf",[2]="Thinskinned",[3]="AllThumbs",[4]="Cowardly",[5]="Hemophobic",[6]="SundayDriver",[7]="Graceful",[8]="KeenHearing",[9]="ThickSkinned",[10]="SpeedDemon",[11]="Jogger",[12]="Inconspicuous"}
-local TWETempTraitsTable = {}
 local TWEAnnouceEvents = true
 local playerChar = getPlayer()
 local LocalEventsTable = {}
@@ -630,6 +627,7 @@ AshenTwitchEvents.client.performEvent = function(EventsTable, initiator)
 			event.trait = ZombRand(1,length)
 			event.initiator = initiator
 			event.viewer = EventsTable["Viewer"]
+			event.minutes = EventsTable["traitMinutes"]
 			AshenTwitchEvents.client.TableTraitsTrigger(event)
 			if playerRemote then
 				event.player = playerRemote
@@ -642,6 +640,7 @@ AshenTwitchEvents.client.performEvent = function(EventsTable, initiator)
 			event.trait = tonumber(EventsTable["trait"])
 			event.initiator = initiator
 			event.viewer = EventsTable["Viewer"]
+			event.minutes = EventsTable["traitMinutes"]
 			AshenTwitchEvents.client.TableTraitsTrigger(event)
 			if playerRemote then
 				event.player = playerRemote
@@ -807,90 +806,142 @@ local function formatTraitName(trait)
     return table.concat(words, "")
 end
 
---temporary traits trigger---
+--temporary traits---
+-- Duration: "traitMinutes" in the reward JSON, default DEFAULT_TRAIT_MINUTES.
+-- MP: the server adds the trait, syncs it and removes it when the time is up
+--     (end times saved server side, so they survive reconnects/restarts).
+-- SP: end times (real-clock ms) are kept in the player's modData, keyed by
+--     trait name, and checked here every in-game minute.
+local DEFAULT_TRAIT_MINUTES = 5
+local TEMP_TRAITS_KEY = "AshenTwitchTempTraits"
+
+local function nowMs()
+	return PZCalendar.getInstance():getTimeInMillis()
+end
+
+local function traitMinutes(value)
+	local minutes = tonumber(value)
+	if minutes and minutes > 0 then return minutes end
+	return DEFAULT_TRAIT_MINUTES
+end
+
+-- Kahlua has no next(): emptiness check with pairs
+local function isEmpty(t)
+	for _ in pairs(t) do return false end
+	return true
+end
+
+local function startTraitCheck()
+	Events.EveryOneMinute.Remove(AshenTwitchEvents.client.TraitCheck)
+	Events.EveryOneMinute.Add(AshenTwitchEvents.client.TraitCheck)
+end
+
+local function showTraitRemoved(player, trait)
+	local traitDescr = getText("UI_trait_" .. formatTraitName(trait))
+	HaloTextHelper.addTextWithArrow(player, traitDescr, false, HaloTextHelper.getColorGreen())
+end
+
 AshenTwitchEvents.client.TableTraitsTrigger = function(event)
 	local playerChar = event.player
-	local MyTrait = event.trait
 	local initiator = event.initiator
 	local username = playerChar:getUsername()
-	local calendar = PZCalendar.getInstance()
-	local hour = calendar:get(Calendar.HOUR_OF_DAY)
-	local minute = calendar:get(Calendar.MINUTE)
-	local second = calendar:get(Calendar.SECOND)
-	selectedTrait = AshenTwitchEvents.TWETraitsTable[MyTrait]
-	if hour == 0 then --check if its 0, if true replaces 0 with 24
-		TraitEndTime = (24 * 60 + minute + timervalue ) * 60 + second
-	else 
-		TraitEndTime = (hour * 60 + minute + timervalue) * 60 + second
-	end	
+	local selectedTrait = AshenTwitchEvents.TWETraitsTable[event.trait]
+	if not selectedTrait or not CharacterTrait[selectedTrait] then
+		print("AshenTwitch: unknown temporary trait " .. tostring(event.trait) .. " (" .. tostring(selectedTrait) .. ")")
+		return
+	end
 
 	local traitDescr = getText("UI_trait_" .. formatTraitName(selectedTrait))
-	
+
 	if not playerChar:hasTrait(CharacterTrait[selectedTrait]) then
 		if AshenTwitchEvents.Options.SoundsEnabled then
 			playerChar:playSound("Virus")
 		end
-		if not isClient() then
-			playerChar:getCharacterTraits():add(CharacterTrait[selectedTrait])
+		local minutes = traitMinutes(event.minutes)
+		if isClient() then
+			local args = { trait = selectedTrait, minutes = minutes }
+			if playerChar == getPlayer() then
+				sendClientCommand("AshenTwitch", "AddTrait", args)
+			else
+				sendClientCommand(playerChar, "AshenTwitch", "AddTrait", args)
+			end
 		else
-			args = {}
-			args.trait = selectedTrait
-			sendClientCommand("AshenTwitch", "AddTrait", args)
+			playerChar:getCharacterTraits():add(CharacterTrait[selectedTrait])
+			local md = playerChar:getModData()
+			md[TEMP_TRAITS_KEY] = md[TEMP_TRAITS_KEY] or {}
+			md[TEMP_TRAITS_KEY][selectedTrait] = nowMs() + minutes * 60000
+			startTraitCheck()
 		end
-		table.insert(TWETempTraitsTable, {trait = selectedTrait, endtime = TraitEndTime})
+		print("AshenTwitch: temporary trait " .. selectedTrait .. " for " .. minutes .. " min on " .. username)
 		HaloTextHelper.addTextWithArrow(playerChar, traitDescr, true, HaloTextHelper.getColorRed())
 
 		if initiator ~= username then
-			args = {}
+			local args = {}
 			args.message = username .. " ha ricevuto " .. traitDescr
 			args.initiator = initiator
 			sendClientCommand("AshenTwitch", "ForwardMessage", args)
 		end
-
-		Events.EveryOneMinute.Remove(AshenTwitchEvents.client.TraitCheck)
-		Events.EveryOneMinute.Add(AshenTwitchEvents.client.TraitCheck)
 	else
 		if AshenTwitchEvents.Options.SoundsEnabled then
 			playerChar:playSound("Mario")
 		end
-		playerChar:Say('Mi spiace ' .. event.viewer .. ', ' .. traitDescr .. ' presente!')
+		playerChar:Say('Mi spiace ' .. tostring(event.viewer) .. ', ' .. traitDescr .. ' presente!')
 	end
 end
 
---temporary traits timer check---
+--temporary traits timer check (SP only, the server does it in MP)---
 AshenTwitchEvents.client.TraitCheck = function()
-	local playerChar = getPlayer()
-	local calendar = PZCalendar.getInstance()
-	local hour = calendar:get(Calendar.HOUR_OF_DAY)
-	local minute = calendar:get(Calendar.MINUTE)
-	local second = calendar:get(Calendar.SECOND)
-	if hour == 0 then --check if its 0, if true replaces 0 with 24
-		currentTime = (24 * 60 + minute) * 60 + second
-	else 
-		currentTime = (hour * 60 + minute) * 60 + second
+	if isClient() then
+		Events.EveryOneMinute.Remove(AshenTwitchEvents.client.TraitCheck)
+		return
 	end
-
-	for i, v in ipairs(TWETempTraitsTable) do
-		local trait = v.trait
-		local endtime = v.endtime
-		if endtime <= currentTime then
-			print("Removing trait: " .. trait)
-			print("Endtime: " .. endtime)
-			if not isClient() then
-				playerChar:getCharacterTraits():remove(CharacterTrait[trait])
-			else
-				args = {}
-				args.trait = trait
-				sendClientCommand("AshenTwitch", "RemoveTrait", args)
+	local now = nowMs()
+	local pending = 0
+	for i = 0, getNumActivePlayers() - 1 do
+		local player = getSpecificPlayer(i)
+		local temp = player and not player:isDead() and player:getModData()[TEMP_TRAITS_KEY]
+		if temp then
+			-- collect first: entries can't be removed while iterating with pairs
+			local expired = {}
+			for trait, endMs in pairs(temp) do
+				if tonumber(endMs) == nil or endMs <= now then
+					table.insert(expired, trait)
+				else
+					pending = pending + 1
+				end
 			end
-			local traitDescr = getText("UI_trait_" .. formatTraitName(trait))
-			HaloTextHelper.addTextWithArrow(playerChar, traitDescr, false, HaloTextHelper.getColorGreen())     
-			table.remove(TWETempTraitsTable, i)
-			if TWETempTraitsTable == 0 then
-				Events.EveryOneMinute.Remove(AshenTwitchEvents.client.TraitCheck)
-				break
+			for _, trait in ipairs(expired) do
+				temp[trait] = nil
+				print("AshenTwitch: removing temporary trait " .. trait .. " from " .. player:getUsername())
+				if CharacterTrait[trait] then
+					player:getCharacterTraits():remove(CharacterTrait[trait])
+					showTraitRemoved(player, trait)
+				end
 			end
 		end
+	end
+	if pending == 0 then
+		Events.EveryOneMinute.Remove(AshenTwitchEvents.client.TraitCheck)
+	end
+end
+
+-- SP after loading a save: resume the timer for traits saved in modData
+-- (traits that expired meanwhile are removed on the first check)
+Events.OnCreatePlayer.Add(function(playerIndex, player)
+	if isClient() then return end
+	local temp = player and player:getModData()[TEMP_TRAITS_KEY]
+	if temp and not isEmpty(temp) then
+		print("AshenTwitch: resuming temporary traits timer for " .. player:getUsername())
+		startTraitCheck()
+	end
+end)
+
+-- MP: the server removed an expired temporary trait from us
+AshenTwitchEvents.client.onTraitRemoved = function(args)
+	local player = getPlayer()
+	if player and args and args.trait then
+		print("AshenTwitch: temporary trait " .. args.trait .. " removed by the server")
+		showTraitRemoved(player, args.trait)
 	end
 end
 
@@ -1231,6 +1282,7 @@ AshenTwitchEvents.client.performRolledEvent = function(reward)
 				event.trait = ZombRand(1,length)
 				event.initiator = playerZero:getUsername()
 				event.viewer = reward.Viewer
+				event.minutes = reward.traitMinutes
 				AshenTwitchEvents.client.TableTraitsTrigger(event)
 				if i > 1 then
 					message = message .. "+"
@@ -1810,6 +1862,10 @@ end
 
 -- The server removed timed zombies: drop our local copies (a server-side Lua
 -- removal is not synced, they would linger until the stale-zombie cleanup).
+ServerCommands.AshenTwitch.TraitRemoved = function(args)
+	AshenTwitchEvents.client.onTraitRemoved(args)
+end
+
 ServerCommands.AshenTwitch.RemoveZombies = function(args)
 	local player = getPlayer()
 	if not player then return end
