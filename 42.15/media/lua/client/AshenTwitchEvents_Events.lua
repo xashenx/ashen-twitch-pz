@@ -1677,18 +1677,77 @@ ServerCommands.AshenTwitch.GiftResult = function(args)
 	end
 end
 
--- MP: the client that owns a zombie runs its AI, so the target set by the server
--- is lost when ownership moves here. When the server reports a spawn, wait until
--- each zombie exists locally and is ours, then make it chase the player.
+-- MP: the server sends ZedspawnResult to every client after a spawn.
+--  * chase: the client that owns a zombie runs its AI, so the target set by the
+--    server is lost. Whichever client owns each spawned zombie (normally the
+--    redeeming player, but not necessarily) makes it chase the redeeming player.
+--  * toothless: noTeeth is not synced and the bite is decided by the owner, which
+--    can change over time, so every client marks those zombies locally.
 local CHASE_TIMEOUT_MS = 10000
-local pendingChases = {} -- { ids = { [id] = true }, total = n, chased = n, deadline = ms }
+local TOOTHLESS_TTL_MS = 30 * 60 * 1000 -- online ids are reused: forget them eventually
+local pendingChases = {} -- { ids = { [id] = true }, target = username, total = n, chased = n, deadline = ms }
 local lastChaseCheck = 0
+local toothlessZombies = {} -- [onlineID] = expiry ms
+local toothlessCount = 0
 
 local function chasePlayer(zombie, player)
 	zombie:spotted(player, true)
 	zombie:setTarget(player)
 	zombie:pathToCharacter(player)
 end
+
+local function findPlayerByName(username)
+	local me = getPlayer()
+	if me and me:getUsername() == username then return me end
+	return getPlayerFromUsername(username)
+end
+
+local function onToothlessZombieUpdate(zombie)
+	if toothlessZombies[zombie:getOnlineID()] and not zombie:isNoTeeth() then
+		zombie:setNoTeeth(true)
+	end
+end
+
+local onToothlessZombieDead -- forward declaration
+
+local function forgetToothless(id)
+	if not toothlessZombies[id] then return end
+	toothlessZombies[id] = nil
+	toothlessCount = toothlessCount - 1
+	if toothlessCount <= 0 then
+		toothlessCount = 0
+		Events.OnZombieUpdate.Remove(onToothlessZombieUpdate)
+		Events.OnZombieDead.Remove(onToothlessZombieDead)
+	end
+end
+
+onToothlessZombieDead = function(zombie)
+	forgetToothless(zombie:getOnlineID())
+end
+
+local function rememberToothless(ids)
+	local expiry = PZCalendar.getInstance():getTimeInMillis() + TOOTHLESS_TTL_MS
+	for _, id in pairs(ids) do
+		if not toothlessZombies[id] then toothlessCount = toothlessCount + 1 end
+		toothlessZombies[id] = expiry
+	end
+	if toothlessCount > 0 then
+		Events.OnZombieUpdate.Remove(onToothlessZombieUpdate)
+		Events.OnZombieUpdate.Add(onToothlessZombieUpdate)
+		Events.OnZombieDead.Remove(onToothlessZombieDead)
+		Events.OnZombieDead.Add(onToothlessZombieDead)
+	end
+end
+
+local function expireToothless()
+	local now = PZCalendar.getInstance():getTimeInMillis()
+	local expired = {}
+	for id, expiry in pairs(toothlessZombies) do
+		if now >= expiry then table.insert(expired, id) end
+	end
+	for _, id in ipairs(expired) do forgetToothless(id) end
+end
+Events.EveryTenMinutes.Add(expireToothless)
 
 local function updatePendingChases()
 	local now = PZCalendar.getInstance():getTimeInMillis()
@@ -1702,19 +1761,28 @@ local function updatePendingChases()
 			local zombie = list:get(i)
 			local id = zombie:getOnlineID()
 			for _, chase in ipairs(pendingChases) do
+				-- only the owner (not a remote copy) can drive the zombie's AI
 				if chase.ids[id] and not zombie:isRemoteZombie() and not zombie:isDead() then
-					chasePlayer(zombie, player)
+					local target = findPlayerByName(chase.target)
+					if target then
+						chasePlayer(zombie, target)
+						chase.chased = chase.chased + 1
+					end
 					chase.ids[id] = nil
-					chase.chased = chase.chased + 1
 				end
 			end
 		end
 	end
 
+	local myName = player and player:getUsername()
 	for c = #pendingChases, 1, -1 do
 		local chase = pendingChases[c]
 		if chase.chased >= chase.total or now >= chase.deadline then
-			print("AshenTwitch: chase set on " .. chase.chased .. "/" .. chase.total .. " spawned zombies")
+			-- log only where something happened, or for the redeeming player
+			if chase.chased > 0 or chase.target == myName then
+				print("AshenTwitch: chase set here on " .. chase.chased .. "/" .. chase.total
+					.. " spawned zombies (target " .. tostring(chase.target) .. ")")
+			end
 			table.remove(pendingChases, c)
 		end
 	end
@@ -1724,13 +1792,17 @@ local function updatePendingChases()
 end
 
 ServerCommands.AshenTwitch.ZedspawnResult = function(args)
-	local chase = { ids = {}, total = 0, chased = 0,
+	local ids = args.ids or {}
+	if args.toothless then
+		rememberToothless(ids)
+	end
+	local chase = { ids = {}, target = args.target, total = 0, chased = 0,
 		deadline = PZCalendar.getInstance():getTimeInMillis() + CHASE_TIMEOUT_MS }
-	for _, id in pairs(args.ids or {}) do
+	for _, id in pairs(ids) do
 		chase.ids[id] = true
 		chase.total = chase.total + 1
 	end
-	if chase.total == 0 then return end
+	if chase.total == 0 or not chase.target then return end
 	table.insert(pendingChases, chase)
 	Events.OnTick.Remove(updatePendingChases)
 	Events.OnTick.Add(updatePendingChases)
@@ -1746,6 +1818,7 @@ ServerCommands.AshenTwitch.RemoveZombies = function(args)
 	for _, id in pairs(args.ids or {}) do
 		wanted[id] = true
 		n = n + 1
+		forgetToothless(id)
 	end
 	local toRemove = {}
 	if n > 0 then

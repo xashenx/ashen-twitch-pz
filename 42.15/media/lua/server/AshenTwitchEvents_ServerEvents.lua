@@ -53,10 +53,15 @@ Commands.AshenTwitch.Zedspawn = function(source, args)
 		.. " runner=" .. tostring(opts.runner) .. " toothless=" .. tostring(opts.toothless)
 		.. " timed=" .. tostring(args.timedZombies == true))
 
-	-- tell the requesting client which zombies to make chase it (it will own them)
+	-- tell every client about these zombies: whichever client owns them sets the chase
+	-- (the owner runs the AI), and all of them mark toothless ones locally
+	-- (noTeeth is not synced and the bite is decided by the owner, which can change)
 	local ids = {}
 	for _, entry in ipairs(zombies) do table.insert(ids, entry.id) end
-	sendServerCommand(source, "AshenTwitch", "ZedspawnResult", { ids = ids })
+	if #ids > 0 then
+		sendServerCommand("AshenTwitch", "ZedspawnResult",
+			{ ids = ids, target = source:getUsername(), toothless = opts.toothless })
+	end
 
 	if args.timedZombies and #zombies > 0 then
 		local duration = tonumber(args.timedMs) or 19000
