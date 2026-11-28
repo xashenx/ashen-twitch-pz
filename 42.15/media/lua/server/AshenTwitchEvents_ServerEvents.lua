@@ -26,6 +26,29 @@ Commands.AshenTwitch.Zedspawn = function(source, args)
 	-- print("Zedspawn [".. sourceId .."] XYZ: ", args.ZedX,args.ZedY,args.ZedZ)
 	-- print("Zedspawn [".. sourceId .."] PlayerXYZ: ", source:getX(),source:getY(),source:getZ())
 	createHordeFromTo(args.ZedX, args.ZedY, source:getX(), source:getY(), args.ZedQ)
+	-- spawnHorde(args.ZedX, args.ZedY, source:getX(), source:getY(), source:getZ(), 10)
+
+	-- print("Creating " .. ZedQ .. " zombies at (" .. args.ZedX .. ", " .. args.ZedY .. ", " .. source:getZ() .. ") targeting player " .. source:getUsername())
+	-- local zombie = createZombie(args.ZedX, args.ZedY, source:getZ(), nil, 0, IsoDirections.W)
+	-- if zombie then
+	-- 	if args.runner then
+	-- 		zombie:setWalkType("sprint1")
+	-- 	end
+	-- 	if args.toothless then
+	-- 		zombie:setNoTeeth(args.toothless)
+	-- 	end
+	-- -- 	-- zombie:setTarget(source)
+	-- -- 	-- zombie:pathToCharacter(source)
+	-- 	zombie:getModData().twitchzombie = true
+	-- 	zombie:DoZombieSpeeds(5)
+
+	-- 	-- Approccio semplificato: forza lo zombie a "vedere" il player
+	-- 	zombie:setSeenTarget(source)
+	-- 	zombie:setLastSeenLocation(source:getX(), source:getY())
+		
+	-- 	-- Imposta direttamente la memoria dell'ultimo player visto
+	-- 	zombie:setLastTargetSeenTime(getGameTime():getWorldAgeHours())
+	-- end
 
 	-- BEGIN - TEST CODE TMP REMOVED
 	-- create the zombies and move them to the player location
