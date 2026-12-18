@@ -6,6 +6,7 @@ AshenTwitchEvents = AshenTwitchEvents or {}
 AshenTwitchEvents.client = AshenTwitchEvents.client or {}
 
 AshenTwitchEvents.client.getreward = function()
+    if not AshenTwitchEvents.client.filesReady then AshenTwitchEvents.client.initFiles() end
     local ReadReward = AshenTwitchStorage.reader("arewards.txt", true)
     if ReadReward == nil then return end
     local json_string = ReadReward:readLine()
@@ -26,9 +27,10 @@ end
 -- senza aspettare il primo minuto di gioco. Il contenuto gia' presente non viene toccato.
 AshenTwitchEvents.client.initFiles = function()
     for _, name in ipairs({"arewards.txt", "aresult.txt"}) do
-        local f = AshenTwitchStorage.reader(name, true)
-        if f then f:close() end
+        AshenTwitchStorage.ensure(name)
     end
+    AshenTwitchEvents.client.filesReady = true
+    print("AshenTwitch: file di scambio pronti (arewards.txt, aresult.txt)")
 end
 
 Events.OnGameStart.Add(AshenTwitchEvents.client.initFiles)

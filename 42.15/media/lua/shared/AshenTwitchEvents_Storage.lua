@@ -69,3 +69,10 @@ function AshenTwitchStorage.writer(name, append)
     warnOnce("fail_" .. clean, "impossibile scrivere '" .. clean .. "'")
     return { write = function() end, writeln = function() end, close = function() end }
 end
+
+-- Crea il file se manca, senza toccarne il contenuto (appender + scrittura vuota).
+function AshenTwitchStorage.ensure(name)
+    local w = AshenTwitchStorage.writer(name, true)
+    w:write("")
+    w:close()
+end
