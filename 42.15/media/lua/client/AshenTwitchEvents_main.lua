@@ -22,4 +22,15 @@ AshenTwitchEvents.client.getreward = function()
     end
 end
 
+-- Crea (vuoti) arewards.txt e aresult.txt all'avvio, cosi' il bridge li trova subito
+-- senza aspettare il primo minuto di gioco. Il contenuto gia' presente non viene toccato.
+AshenTwitchEvents.client.initFiles = function()
+    for _, name in ipairs({"arewards.txt", "aresult.txt"}) do
+        local f = AshenTwitchStorage.reader(name, true)
+        if f then f:close() end
+    end
+end
+
+Events.OnGameStart.Add(AshenTwitchEvents.client.initFiles)
+
 Events.EveryOneMinute.Add(AshenTwitchEvents.client.getreward)
