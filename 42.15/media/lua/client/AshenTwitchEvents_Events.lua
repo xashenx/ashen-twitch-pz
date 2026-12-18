@@ -40,7 +40,7 @@ AshenTwitchEvents.client.performHandshake = function(EventsTable)
 	-- if not AshenTwitchEvents.LOCAL_SWITCH_STATE then
 	if not AshenTwitchEvents.Options.EnableRedeem then
 		print("Twitch Events disabled locally, ignoring handshake.")
-		local ResultFile = getFileWriter("aresult.txt", false, false)
+		local ResultFile = AshenTwitchStorage.writer("aresult.txt")
 		ResultFile:write("LocallyDisabled")
 		ResultFile:close()
 		return
@@ -1684,7 +1684,7 @@ ServerCommands.AshenTwitch.Handshake = function(args)
 	end
 	-- only the initiator reports the result to its own bot
 	if isInitiator then
-		local ResultFile = getFileWriter("aresult.txt", false, false)
+		local ResultFile = AshenTwitchStorage.writer("aresult.txt")
 		ResultFile:write(args.state)
 		ResultFile:close()
 	end

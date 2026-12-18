@@ -6,12 +6,13 @@ AshenTwitchEvents = AshenTwitchEvents or {}
 AshenTwitchEvents.client = AshenTwitchEvents.client or {}
 
 AshenTwitchEvents.client.getreward = function()
-    local ReadReward = getFileReader("arewards.txt",true)
+    local ReadReward = AshenTwitchStorage.reader("arewards.txt", true)
+    if ReadReward == nil then return end
     local json_string = ReadReward:readLine()
     ReadReward:close()
     if json_string ~= nil then
       MyEventsTable = json:decode(json_string)
-      local EmptyRewardFile = getFileWriter("arewards.txt", false, false)
+      local EmptyRewardFile = AshenTwitchStorage.writer("arewards.txt")
       EmptyRewardFile:write("")
       EmptyRewardFile:close()
       -- a blank/whitespace-only line decodes to nil: nothing to redeem
